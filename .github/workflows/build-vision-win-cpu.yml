@@ -1,0 +1,63 @@
+name: Build Strata Vision (Windows CPU AVX-512/AVX2)
+
+on:
+  push:
+    branches:
+      - build-q4lite-win86
+    paths:
+      - .github/workflows/build-vision-win-cpu.yml
+      - terminal/tools/vision/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-vision-win-cpu:
+    name: Windows CPU strata-vision.exe
+    runs-on: windows-2022
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+
+      - name: Install Ninja
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y --no-progress
+          }
+          cmake --version
+          ninja --version
+
+      - name: Configure and build strata-vision.exe (CPU-only, portable AVX2 + runtime AVX-512)
+        shell: pwsh
+        run: |
+          cmake -S terminal/tools/vision -B build-vision -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DSTRATA_PORTABLE=ON `
+            -DSTRATA_VISION_CUDA=OFF
+          cmake --build build-vision --target strata-vision -j 4
+
+      - name: Stage binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist\strata-vision-win-cpu | Out-Null
+          Copy-Item build-vision\bin\strata-vision.exe dist\strata-vision-win-cpu\strata-vision.exe -Force
+          Get-ChildItem dist\strata-vision-win-cpu | Format-Table Name, Length -AutoSize
+          dumpbin /dependents dist\strata-vision-win-cpu\strata-vision.exe
+
+      - name: Upload Windows CPU strata-vision.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: strata-vision-win-cpu
+          path: dist/strata-vision-win-cpu
+          retention-days: 14
