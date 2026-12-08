@@ -1,4 +1,4 @@
-name: Build Strata v0.2.29 + PR7983 NVFP4-KV (Windows CUDA sm_86)
+name: Build Strata v0.2.29 + PR7983 NVFP4-KV (Windows CUDA 13.0 sm_86)
 
 on:
   push:
@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   build-win-cuda:
-    name: Windows CUDA 12.8 strata.exe q4_lite + NVFP4-KV (${{ inputs.cuda_archs || '86-real' }})
+    name: Windows CUDA 13.0 strata.exe q4_lite + NVFP4-KV (${{ inputs.cuda_archs || '86-real' }})
     runs-on: windows-2022
     timeout-minutes: 90
 
@@ -43,26 +43,31 @@ jobs:
           cmake --version
           ninja --version
 
-      - name: Install CUDA Toolkit 12.8.1 (minimal sub-packages)
+      - name: Install CUDA Toolkit 13.0.2 (minimal sub-packages)
         uses: Jimver/cuda-toolkit@v0.2.36
         id: cuda
         with:
-          cuda: '12.8.1'
+          cuda: '13.0.2'
           method: 'network'
           sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev"]'
 
-      - name: Verify CUDA installation
+      - name: Verify CUDA 13.0 installation
         shell: pwsh
         run: |
-          nvcc --version
           Write-Host "CUDA_PATH = $env:CUDA_PATH"
+          $nvcc = Get-ChildItem -Path "$env:CUDA_PATH\bin" -Filter "nvcc.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $nvcc) { throw "nvcc.exe not found under $env:CUDA_PATH\bin" }
+          Write-Host "NVCC = $($nvcc.FullName)"
+          & $nvcc.FullName --version
+          Get-ChildItem -Path "$env:CUDA_PATH\bin" -Filter "*64_13*.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object FullName
 
-      - name: Configure CMake (q4_lite + PR7983 NVFP4-KV, Windows CUDA)
+      - name: Configure CMake (q4_lite + PR7983 NVFP4-KV, Windows CUDA 13.0)
         shell: pwsh
         env:
           ARCHS: ${{ inputs.cuda_archs || '86-real' }}
         run: |
           $cudaPath = ($env:CUDA_PATH -replace '\\', '/')
+          $nvcc = (Get-ChildItem -Path "$env:CUDA_PATH\bin" -Filter "nvcc.exe" -Recurse | Select-Object -First 1).FullName -replace '\\', '/'
           cmake -S engine -B build-q4lite -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
             -DSTRATA_ENABLE_CUDA=ON `
@@ -73,7 +78,7 @@ jobs:
             -DSTRATA_GEOMETRY=q4_lite `
             -DSTRATA_KEEP_SYMBOLS=OFF `
             -DCMAKE_CUDA_ARCHITECTURES="$env:ARCHS" `
-            -DCMAKE_CUDA_COMPILER="$cudaPath/bin/nvcc.exe" `
+            -DCMAKE_CUDA_COMPILER="$nvcc" `
             -DCUDAToolkit_ROOT="$cudaPath"
 
       - name: Build strata.exe
@@ -81,29 +86,28 @@ jobs:
         run: |
           cmake --build build-q4lite --target strata -j 3
 
-      - name: Stage binary and CUDA runtime DLLs
+      - name: Stage binary and CUDA 13.0 runtime DLLs
         shell: pwsh
         run: |
-          $dist = "dist\strata-0177-nvfp4kv-win-cuda128-sm86"
+          $dist = "dist\strata-0177-nvfp4kv-win-cuda130-sm86"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           Copy-Item "build-q4lite\strata.exe" "$dist\strata.exe" -Force
           if (Test-Path "build-q4lite\strata_kq.dll") {
             Copy-Item "build-q4lite\strata_kq.dll" "$dist\strata_kq.dll" -Force
           }
-          foreach ($dll in @("cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll")) {
-            $src = Join-Path "$env:CUDA_PATH\bin" $dll
-            if (Test-Path $src) {
-              Copy-Item $src $dist -Force
-            }
+          foreach ($pattern in @("cudart64_13*.dll", "cublas64_13*.dll", "cublasLt64_13*.dll")) {
+            Get-ChildItem -Path "$env:CUDA_PATH\bin" -Filter $pattern -Recurse -ErrorAction SilentlyContinue |
+              Select-Object -First 1 |
+              ForEach-Object { Copy-Item $_.FullName $dist -Force }
           }
           $env:PATH = "$dist;$env:PATH"
           & "$dist\strata.exe" --version
           & "$dist\strata.exe" --geometry
           Get-ChildItem $dist | Format-Table Name, Length -AutoSize
 
-      - name: Upload Windows CUDA binary artifact
+      - name: Upload Windows CUDA 13.0 binary artifact
         uses: actions/upload-artifact@v4
         with:
-          name: strata-0177-nvfp4kv-win-cuda128-sm86
-          path: dist/strata-0177-nvfp4kv-win-cuda128-sm86
+          name: strata-0177-nvfp4kv-win-cuda130-sm86
+          path: dist/strata-0177-nvfp4kv-win-cuda130-sm86
           retention-days: 14
