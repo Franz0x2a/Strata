@@ -49,7 +49,7 @@ jobs:
         with:
           cuda: '13.0.2'
           method: 'network'
-          sub-packages: '["nvcc", "cudart", "crt", "cublas", "cublas_dev"]'
+          sub-packages: '["nvcc", "cudart", "crt", "nvvm", "nvptxcompiler", "cublas", "cublas_dev"]'
 
       - name: Verify CUDA 13.0 installation
         shell: pwsh
